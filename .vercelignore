@@ -1,0 +1,8 @@
+# Keep local development and test tooling out of deployment artifacts.
+/test/
+/.local/
+/node_modules/
+/server.js
+/README.md
+/.env
+/.env.*

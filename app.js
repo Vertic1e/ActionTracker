@@ -1,8 +1,6 @@
-/* ActionTracker — private, browser-local security work tracker. */
+/* ActionTracker — authenticated security project workspace. */
 (() => {
   'use strict';
-
-  const STORAGE_KEY = 'actiontracker.workspace.v1';
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
@@ -43,6 +41,7 @@
     clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4.5V3h6v1.5M8.5 10h7m-7 4h7m-7 4h4"/>',
     list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
     sparkle: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>',
+    users: '<path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20"/><circle cx="10" cy="7.5" r="3.5"/><path d="M17 4.2a3.5 3.5 0 0 1 0 6.7M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35"/>',
   };
 
   function icon(name, size = 16) {
@@ -157,95 +156,21 @@
     return colors[project?.color] || colors.teal;
   }
 
-  function makeSeedData() {
-    const today = localISO();
-    return {
-      version: 1,
-      settings: { staleAfterDays: 7 },
-      projects: [
-        {
-          id: 'project-perimeter', name: 'External perimeter review', client: 'Orion Retail Group · External scope',
-          kind: 'Penetration test', status: 'active', color: 'teal', startDate: dateOffset(-12), dueDate: dateOffset(5), statusSince: dateOffset(-4),
-          description: 'Validate exposed services and web gateway controls across the approved external scope.'
-        },
-        {
-          id: 'project-hardening', name: 'Linux server hardening', client: 'Core infrastructure',
-          kind: 'OS hardening', status: 'active', color: 'blue', startDate: dateOffset(-8), dueDate: dateOffset(8), statusSince: dateOffset(-2),
-          description: 'Review baseline alignment, privileged access, and documented configuration exceptions.'
-        },
-        {
-          id: 'project-vuln', name: 'Vulnerability management uplift', client: 'Security governance',
-          kind: 'Vulnerability assessment', status: 'planning', color: 'violet', startDate: dateOffset(-5), dueDate: dateOffset(14), statusSince: dateOffset(-9),
-          description: 'Triage findings, confirm ownership, and coordinate risk-based remediation tracking.'
-        }
-      ],
-      tasks: [
-        { id: 'task-services', projectId: 'project-perimeter', title: 'Validate externally exposed services', status: 'in-progress', priority: 'high', dueDate: dateOffset(1), description: 'Recheck the approved perimeter and record any exposure changes with reproducible evidence.', completedAt: null },
-        { id: 'task-gateway', projectId: 'project-perimeter', title: 'Verify web gateway findings', status: 'todo', priority: 'high', dueDate: dateOffset(2), description: 'Confirm the reported control gaps and capture concise retest evidence.', completedAt: null },
-        { id: 'task-evidence', projectId: 'project-perimeter', title: 'Consolidate evidence and remediation notes', status: 'todo', priority: 'medium', dueDate: dateOffset(5), description: 'Prepare finding references, impact statements, and remediation owners for review.', completedAt: null },
-        { id: 'task-readout', projectId: 'project-perimeter', title: 'Finalize assessment checkpoint notes', status: 'done', priority: 'low', dueDate: dateOffset(-2), description: 'Share checkpoint decisions and confirm the next assessment milestone.', completedAt: dateOffset(-2) },
-        { id: 'task-cis', projectId: 'project-hardening', title: 'Review CIS benchmark alignment', status: 'in-progress', priority: 'medium', dueDate: dateOffset(4), description: 'Compare current Linux configuration against the agreed baseline and document exceptions.', completedAt: null },
-        { id: 'task-ssh', projectId: 'project-hardening', title: 'Validate SSH and privileged access controls', status: 'todo', priority: 'high', dueDate: dateOffset(6), description: 'Review approved access paths, privileged groups, and key configuration settings.', completedAt: null },
-        { id: 'task-tls-exception', projectId: 'project-hardening', title: 'Confirm legacy TLS exception owner', status: 'blocked', priority: 'medium', dueDate: dateOffset(3), description: 'Waiting on the service owner to confirm the exception rationale and expiry date.', completedAt: null },
-        { id: 'task-ownership', projectId: 'project-vuln', title: 'Review asset ownership gaps', status: 'todo', priority: 'low', dueDate: dateOffset(9), description: 'Assign accountable owners to the remaining in-scope assets.', completedAt: null },
-        { id: 'task-risk', projectId: 'project-vuln', title: 'Map priority findings to remediation owners', status: 'in-progress', priority: 'medium', dueDate: dateOffset(6), description: 'Coordinate findings, risk acceptance, and target dates with delivery teams.', completedAt: null }
-      ],
-      activities: [
-        { id: 'activity-a1', projectId: 'project-perimeter', taskId: 'task-services', taskTitle: 'Validate externally exposed services', date: today, time: '10:20', hours: 1.25, category: 'Validation', summary: 'Rechecked exposed management endpoints after the latest control changes.' },
-        { id: 'activity-a2', projectId: 'project-vuln', taskId: 'task-risk', taskTitle: 'Map priority findings to remediation owners', date: today, time: '09:05', hours: 0.75, category: 'Coordination', summary: 'Aligned remediation owners and target dates during the vulnerability review.' },
-        { id: 'activity-a3', projectId: 'project-perimeter', taskId: 'task-services', taskTitle: 'Validate externally exposed services', date: dateOffset(-1), time: '15:10', hours: 1.5, category: 'Assessment', summary: 'Validated TLS configuration against the current perimeter baseline.' },
-        { id: 'activity-a4', projectId: 'project-perimeter', taskId: 'task-gateway', taskTitle: 'Verify web gateway findings', date: dateOffset(-1), time: '11:20', hours: 2, category: 'Assessment', summary: 'Reviewed authenticated routes and captured reproducible evidence for the gateway findings.' },
-        { id: 'activity-a5', projectId: 'project-hardening', taskId: 'task-cis', taskTitle: 'Review CIS benchmark alignment', date: dateOffset(-2), time: '15:30', hours: 1.25, category: 'Hardening', summary: 'Compared SSH daemon settings against the agreed baseline and documented exceptions.' },
-        { id: 'activity-a6', projectId: 'project-vuln', taskId: 'task-risk', taskTitle: 'Map priority findings to remediation owners', date: dateOffset(-3), time: '13:15', hours: 0.75, category: 'Reporting', summary: 'Updated risk notes and mapped priority findings to remediation owners.' },
-        { id: 'activity-a7', projectId: 'project-perimeter', taskId: 'task-services', taskTitle: 'Validate externally exposed services', date: dateOffset(-4), time: '10:30', hours: 1.5, category: 'Assessment', summary: 'Confirmed service exposure across the approved external ranges.' },
-        { id: 'activity-a8', projectId: 'project-perimeter', taskId: 'task-evidence', taskTitle: 'Consolidate evidence and remediation notes', date: dateOffset(-6), time: '14:00', hours: 1, category: 'Coordination', summary: 'Held the assessment checkpoint and refreshed milestone dates.' },
-        { id: 'activity-a9', projectId: 'project-hardening', taskId: 'task-cis', taskTitle: 'Review CIS benchmark alignment', date: dateOffset(-8), time: '09:40', hours: 1.5, category: 'Hardening', summary: 'Reviewed baseline scope and captured the first round of configuration evidence.' }
-      ],
-      assets: [
-        { id: 'asset-1', name: 'edge-gw.orion.example', type: 'Domain / host', environment: 'Production', criticality: 'Critical', owner: 'Network security', lastReviewed: dateOffset(-1), projectId: 'project-perimeter', notes: 'Synthetic sample asset · approved external scope.' },
-        { id: 'asset-2', name: 'portal.orion.example', type: 'Web application', environment: 'Production', criticality: 'High', owner: 'Digital platforms', lastReviewed: dateOffset(-3), projectId: 'project-perimeter', notes: 'Synthetic sample asset · authenticated assessment.' },
-        { id: 'asset-3', name: '192.0.2.44', type: 'Server', environment: 'Staging', criticality: 'High', owner: 'Platform engineering', lastReviewed: dateOffset(-5), projectId: 'project-hardening', notes: 'Documentation-range IP reserved for examples.' },
-        { id: 'asset-4', name: 'build-agent-03', type: 'Virtual machine', environment: 'Internal', criticality: 'Medium', owner: 'Developer experience', lastReviewed: dateOffset(-7), projectId: 'project-hardening', notes: 'Sample asset for baseline and privileged access review.' },
-        { id: 'asset-5', name: '198.51.100.0/24', type: 'Network range', environment: 'Production', criticality: 'High', owner: 'Network security', lastReviewed: dateOffset(-2), projectId: 'project-perimeter', notes: 'Documentation-range CIDR reserved for examples.' },
-        { id: 'asset-6', name: 'vuln-mgmt-workflow', type: 'Business service', environment: 'Internal', criticality: 'Medium', owner: 'Security governance', lastReviewed: dateOffset(-4), projectId: 'project-vuln', notes: 'Sample inventory entry for ownership coordination.' }
-      ]
-    };
+  function emptyWorkspace() {
+    return { version: 1, settings: { staleAfterDays: 7 }, projects: [], tasks: [], activities: [], assets: [] };
   }
 
-  function loadData() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return makeSeedData();
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.version === 1 && ['projects', 'tasks', 'activities', 'assets'].every(key => Array.isArray(parsed[key]))) {
-        parsed.settings = { staleAfterDays: 7, ...(parsed.settings || {}) };
-        parsed.projects.forEach(project => { if (!project.statusSince) project.statusSince = project.startDate || localISO(); });
-        parsed.tasks.forEach(task => { if (typeof task.startDate !== 'string') task.startDate = ''; });
-        return parsed;
-      }
-    } catch (error) {
-      console.warn('ActionTracker could not read its local workspace; loading sample data.', error);
-    }
-    return makeSeedData();
-  }
-
-  function loadSession() {
-    try {
-      const saved = JSON.parse(sessionStorage.getItem('actiontracker.session') || 'null');
-      if (saved && ['normal', 'admin'].includes(saved.role) && typeof saved.email === 'string') return saved;
-    } catch (error) {
-      console.warn('ActionTracker could not read the local demo session.', error);
-    }
-    return null;
-  }
-
-  let db = loadData();
-  const DEMO_ACCOUNTS = {
-    normal: { email: 'user@actiontracker.local', password: 'User123!', name: 'Security user' },
-    admin: { email: 'admin@actiontracker.local', password: 'Admin123!', name: 'Workspace admin' }
-  };
-  let currentUser = loadSession();
-  let selectedLoginRole = 'normal';
+  let db = emptyWorkspace();
+  let currentUser = null;
+  let authGeneration = 0;
+  let authStatus = 'checking';
+  let authMessage = '';
+  let workspaceRevision = 0;
+  let saveQueue = Promise.resolve();
+  let saveVersion = 0;
+  let adminUsers = [];
+  let adminUsersLoaded = false;
+  let adminUsersLoading = false;
   let currentPage = 'dashboard';
   let projectView = 'board';
   let ganttAnchor = startOfWeek();
@@ -265,13 +190,268 @@
   let reportResult = null;
   let pendingDelete = null;
 
-  function persist() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-    } catch (error) {
-      console.error('ActionTracker could not save this workspace.', error);
-      toast('Unable to save in this browser. Check available storage.', 'error');
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  async function apiRequest(url, options = {}) {
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      ...options,
+      headers: { ...(options.body ? { 'Content-Type': 'application/json' } : {}), ...(options.headers || {}) }
+    });
+    let payload = {};
+    try { payload = await response.json(); } catch (error) { /* a non-JSON response is handled as an HTTP error */ }
+    if (!response.ok) {
+      const error = new Error(payload.error || `Request failed with status ${response.status}.`);
+      error.status = response.status;
+      error.code = payload.code;
+      error.payload = payload;
+      throw error;
     }
+    return payload;
+  }
+
+  async function loadWorkspace() {
+    const requestedUserId = currentUser?.id;
+    const requestedGeneration = authGeneration;
+    if (!requestedUserId) return;
+    const response = await apiRequest('/api/workspace');
+    if (currentUser?.id !== requestedUserId || authGeneration !== requestedGeneration) return;
+    db = response.workspace || emptyWorkspace();
+    workspaceRevision = Number(response.revision) || 1;
+  }
+
+  async function loadAdminUsers(showErrors = true) {
+    if (!isAdmin()) return;
+    const requestedUserId = currentUser.id;
+    const requestedGeneration = authGeneration;
+    adminUsersLoading = true;
+    try {
+      const response = await apiRequest('/api/admin/users');
+      if (currentUser?.id !== requestedUserId || authGeneration !== requestedGeneration || !isAdmin()) return;
+      adminUsers = Array.isArray(response.users) ? response.users : [];
+      adminUsersLoaded = true;
+    } catch (error) {
+      if (currentUser?.id !== requestedUserId || authGeneration !== requestedGeneration) return;
+      if (error.status === 401) return handleExpiredSession();
+      if (showErrors) toast(error.message, 'error');
+    } finally {
+      if (currentUser?.id === requestedUserId && authGeneration === requestedGeneration) {
+        adminUsersLoading = false;
+        if (currentPage === 'users') render();
+      }
+    }
+  }
+
+  async function initializeAuth() {
+    authStatus = 'checking';
+    render();
+    try {
+      const response = await apiRequest('/api/auth/session');
+      currentUser = response.user;
+      authStatus = 'ready';
+      authMessage = '';
+      if (!currentUser.mustChangePassword) {
+        await loadWorkspace();
+        if (isAdmin()) await loadAdminUsers(false);
+      }
+    } catch (error) {
+      currentUser = null;
+      authStatus = 'ready';
+      authMessage = error.status === 401 ? '' : error.message;
+    }
+    render();
+  }
+
+  async function submitLogin(form) {
+    const data = new FormData(form);
+    const email = String(data.get('email') || '').trim();
+    const password = String(data.get('password') || '');
+    authStatus = 'checking';
+    authMessage = '';
+    render();
+    try {
+      const response = await apiRequest('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) });
+      currentUser = response.user;
+      currentPage = 'dashboard';
+      authStatus = 'ready';
+      if (!currentUser.mustChangePassword) {
+        await loadWorkspace();
+        if (isAdmin()) await loadAdminUsers(false);
+      }
+      render();
+      if (!currentUser.mustChangePassword) toast(`Signed in as ${isAdmin() ? 'Admin' : 'Normal user'}.`);
+    } catch (error) {
+      currentUser = null;
+      authStatus = 'ready';
+      authMessage = error.message || 'Sign-in could not be completed.';
+      render();
+    }
+  }
+
+  async function submitPasswordChange(form) {
+    const data = new FormData(form);
+    const currentPassword = String(data.get('currentPassword') || '');
+    const newPassword = String(data.get('newPassword') || '');
+    const confirmPassword = String(data.get('confirmPassword') || '');
+    if (newPassword !== confirmPassword) {
+      const error = $('#login-error');
+      error.textContent = 'The new passwords do not match.';
+      error.classList.add('is-visible');
+      return;
+    }
+    try {
+      const response = await apiRequest('/api/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({ currentPassword, newPassword })
+      });
+      currentUser = response.user;
+      authMessage = '';
+      await loadWorkspace();
+      if (isAdmin()) await loadAdminUsers(false);
+      currentPage = 'dashboard';
+      render();
+      toast('Password updated. Workspace access is enabled.');
+    } catch (error) {
+      const message = $('#login-error');
+      if (message) {
+        message.textContent = error.message;
+        message.classList.add('is-visible');
+      }
+    }
+  }
+
+  function clearPrivateWorkspaceView() {
+    authGeneration += 1;
+    saveVersion += 1;
+    db = emptyWorkspace();
+    workspaceRevision = 0;
+    adminUsers = [];
+    adminUsersLoaded = false;
+    adminUsersLoading = false;
+    reportResult = null;
+    pendingDelete = null;
+    const page = $('#page-content');
+    if (page) page.replaceChildren();
+    const modal = $('#modal-root');
+    if (modal) modal.replaceChildren();
+    const privateLabels = ['#sidebar-user-name', '#sidebar-user-role', '#topbar-role', '#topbar-avatar', '#sidebar-avatar', '#nav-project-count', '#nav-task-count', '#nav-asset-count'];
+    privateLabels.forEach(selector => { const element = $(selector); if (element) element.textContent = ''; });
+    $('#topbar-avatar')?.removeAttribute('title');
+    const projectAlert = $('#nav-project-alert');
+    if (projectAlert) {
+      projectAlert.hidden = true;
+      projectAlert.title = '';
+      projectAlert.setAttribute('aria-label', 'No stale project statuses');
+    }
+    $('#toast-stack')?.replaceChildren();
+  }
+
+  function signOut() {
+    void apiRequest('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
+    currentUser = null;
+    currentPage = 'dashboard';
+    authStatus = 'ready';
+    authMessage = '';
+    clearPrivateWorkspaceView();
+    render();
+  }
+
+  async function submitUser(form) {
+    if (!isAdmin()) return toast('Administrator permission is required to manage accounts.', 'error');
+    const data = new FormData(form);
+    const payload = {
+      name: String(data.get('name') || '').trim(),
+      email: String(data.get('email') || '').trim(),
+      role: String(data.get('role') || 'user'),
+      password: String(data.get('password') || '')
+    };
+    try {
+      await apiRequest('/api/admin/users', { method: 'POST', body: JSON.stringify(payload) });
+      $('#modal-root').innerHTML = '';
+      adminUsersLoaded = false;
+      await loadAdminUsers(false);
+      toast('Account created. Share the temporary password through an approved secure channel.');
+    } catch (error) {
+      setFormError(form, error.message);
+    }
+  }
+
+  async function toggleUser(id, active) {
+    if (!isAdmin()) return toast('Administrator permission is required to manage accounts.', 'error');
+    try {
+      await apiRequest(`/api/admin/users/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ active })
+      });
+      adminUsersLoaded = false;
+      await loadAdminUsers(false);
+      toast(active ? 'Account enabled.' : 'Account disabled; active sessions were revoked.');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  }
+
+  async function updateAlertThreshold(value) {
+    if (!isAdmin()) return toast('Only an admin can change the status-alert threshold.', 'error');
+    db.settings = { ...(db.settings || {}), staleAfterDays: Math.max(1, Number(value) || 7) };
+    if (!await persist()) return;
+    render();
+    toast(`Status alerts now trigger after ${staleAfterDays()} days.`);
+  }
+
+  async function persist() {
+    if (!currentUser) return false;
+    const actorId = currentUser.id;
+    const actorGeneration = authGeneration;
+    const snapshot = clone(db);
+    const operationVersion = ++saveVersion;
+    let saved = false;
+    const operation = saveQueue.then(async () => {
+      if (currentUser?.id !== actorId || authGeneration !== actorGeneration) return;
+      try {
+        const response = await apiRequest('/api/workspace', {
+          method: 'PUT',
+          body: JSON.stringify({ workspace: snapshot, revision: workspaceRevision })
+        });
+        if (currentUser?.id !== actorId || authGeneration !== actorGeneration) return;
+        workspaceRevision = Number(response.revision) || workspaceRevision + 1;
+        if (operationVersion === saveVersion) db = response.workspace;
+        saved = true;
+      } catch (error) {
+        if (currentUser?.id !== actorId || authGeneration !== actorGeneration) return;
+        if (error.status === 401) {
+          await handleExpiredSession();
+          return;
+        }
+        if (error.status === 409 && error.payload?.workspace) {
+          if (operationVersion === saveVersion) {
+            db = error.payload.workspace;
+            workspaceRevision = Number(error.payload.revision) || workspaceRevision;
+            render();
+          }
+          toast('Another session updated this workspace. Your save was not applied; review the latest data and retry.', 'error');
+          return;
+        }
+        if (operationVersion === saveVersion) {
+          try { await loadWorkspace(); render(); } catch (reloadError) { /* retain the current view when service is unavailable */ }
+        }
+        toast(error.message || 'The change could not be saved.', 'error');
+      }
+    });
+    saveQueue = operation.catch(() => {});
+    await operation;
+    return saved;
+  }
+
+  async function handleExpiredSession() {
+    currentUser = null;
+    authStatus = 'ready';
+    authMessage = 'Your session expired. Please sign in again.';
+    clearPrivateWorkspaceView();
+    render();
   }
 
   function newId(prefix) {
@@ -346,22 +526,25 @@
   function render() {
     const appShell = $('#app-shell');
     const loginScreen = $('#login-screen');
-    if (!currentUser) {
+    if (authStatus === 'checking' || !currentUser || currentUser.mustChangePassword) {
       appShell?.classList.add('is-hidden');
       if (loginScreen) {
         loginScreen.classList.remove('is-hidden');
-        loginScreen.innerHTML = renderLogin();
+        loginScreen.innerHTML = authStatus === 'checking' ? renderAuthLoading() : (currentUser?.mustChangePassword ? renderPasswordChange() : renderLogin());
         fillStaticIcons(loginScreen);
       }
       return;
     }
     loginScreen?.classList.add('is-hidden');
     appShell?.classList.remove('is-hidden');
-    const pageTitles = { dashboard: 'Overview', projects: 'Projects', timeline: 'Timeline', checklist: 'Checklist', inventory: 'Inventory', reports: 'Reports' };
+    if (currentPage === 'users' && !isAdmin()) currentPage = 'dashboard';
+    const pageTitles = { dashboard: 'Overview', projects: 'Projects', timeline: 'Timeline', checklist: 'Checklist', inventory: 'Inventory', reports: 'Reports', users: 'User access' };
     const title = pageTitles[currentPage] || 'Overview';
     const crumb = $('#breadcrumb-current');
     if (crumb) crumb.textContent = title;
     $$('.nav-link').forEach(link => link.classList.toggle('is-active', link.dataset.page === currentPage));
+    const adminNav = $('#admin-nav');
+    if (adminNav) adminNav.classList.toggle('is-hidden', !isAdmin());
     const topDate = $('#topbar-date');
     if (topDate) topDate.textContent = formatDate(new Date(), { weekday: 'short', month: 'short', day: 'numeric' });
     const roleLabel = isAdmin() ? 'ADMIN' : 'USER';
@@ -396,36 +579,31 @@
       timeline: renderTimeline,
       checklist: renderChecklist,
       inventory: renderInventory,
-      reports: renderReports
+      reports: renderReports,
+      users: renderUsers
     };
     page.innerHTML = (views[currentPage] || renderDashboard)();
     fillStaticIcons(page);
   }
 
+  function renderAuthLoading() {
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 8v7.2c0 7.1-4.4 11.6-11 14.1C10.4 26.8 5 22.3 5 15.2V8l11-4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.5 16.2 3 3 6-6.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Secure workspace</span><h1>Work with clear scope and controlled access.</h1><p>Project records are loaded only after the server verifies your account and role.</p></div><div class="login-footer"><span>ActionTracker</span><span>Verifying session…</span></div></div><div class="login-panel"><section class="login-card"><p class="login-card-eyebrow">SECURE SESSION</p><h2>Checking access</h2><p class="muted">Confirming your sign-in with the workspace server…</p></section></div>`;
+  }
+
   function renderLogin() {
-    const normalSelected = selectedLoginRole === 'normal';
-    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 8v7.2c0 7.1-4.4 11.6-11 14.1C10.4 26.8 5 22.3 5 15.2V8l11-4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.5 16.2 3 3 6-6.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Plan. Assess. Deliver.</span><h1>Bring every security engagement into focus.</h1><p>A calm, practical workspace for project plans, assessment activity, and the follow-through that turns findings into progress.</p><div class="login-feature-list"><div class="login-feature"><span class="login-feature-icon">${icon('timeline', 13)}</span>See schedules and task windows on the project Gantt</div><div class="login-feature"><span class="login-feature-icon">${icon('alert', 13)}</span>Catch engagements that have stopped moving</div><div class="login-feature"><span class="login-feature-icon">${icon('report', 13)}</span>Summarize activity by project and task</div></div></div><div class="login-footer"><span>ActionTracker workspace</span><span>Local prototype · preview access</span></div></div>
-      <div class="login-panel"><section class="login-card"><header class="login-card-heading"><p class="login-card-eyebrow">WELCOME BACK</p><h2>Sign in to your workspace</h2><p>Choose a demo role to preview the project-management experience.</p></header>
-        <span class="login-role-label">Sign in as</span><div class="login-role-options" role="radiogroup" aria-label="Choose a role">
-          <button type="button" class="login-role-option ${normalSelected ? 'is-selected' : ''}" data-action="select-login-role" data-role="normal" role="radio" aria-checked="${normalSelected}"><span class="login-role-radio">${normalSelected ? icon('check', 10) : ''}</span><span class="login-role-text"><strong>Normal user</strong><small>Update checklists &amp; log work</small></span></button>
-          <button type="button" class="login-role-option ${!normalSelected ? 'is-selected' : ''}" data-action="select-login-role" data-role="admin" role="radio" aria-checked="${!normalSelected}"><span class="login-role-radio">${!normalSelected ? icon('check', 10) : ''}</span><span class="login-role-text"><strong>Admin</strong><small>Manage workspace setup</small></span></button>
-        </div>
-        <form class="login-form" id="login-form"><div class="login-field"><label for="login-email">Email address</label><input id="login-email" name="email" type="email" autocomplete="username" placeholder="name@company.com" required></div><div class="login-field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></div><div class="login-error" id="login-error" role="alert"></div><button class="button button-primary login-submit" type="submit">Sign in ${icon('arrow', 15)}</button></form>
-        <div class="login-divider">PREVIEW ACCOUNTS</div><div class="demo-accounts"><button class="demo-account" type="button" data-action="fill-demo" data-role="normal"><span class="demo-account-copy"><strong>Normal user · user@actiontracker.local</strong><small>Password: User123!</small></span><span>Fill</span></button><button class="demo-account" type="button" data-action="fill-demo" data-role="admin"><span class="demo-account-copy"><strong>Admin · admin@actiontracker.local</strong><small>Password: Admin123!</small></span><span>Fill</span></button></div>
-        <div class="login-disclaimer">${icon('info', 13)}<span>Preview authentication only. Roles are enforced in this browser UI, not on a server. Do not use these demo credentials or enter real client data; production deployment needs server-side authentication and authorization.</span></div>
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 8v7.2c0 7.1-4.4 11.6-11 14.1C10.4 26.8 5 22.3 5 15.2V8l11-4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.5 16.2 3 3 6-6.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Plan. Assess. Deliver.</span><h1>Bring every security engagement into focus.</h1><p>A controlled workspace for project plans, assessment activity, and the follow-through that turns findings into progress.</p><div class="login-feature-list"><div class="login-feature"><span class="login-feature-icon">${icon('timeline', 13)}</span>See schedules and task windows on the project Gantt</div><div class="login-feature"><span class="login-feature-icon">${icon('alert', 13)}</span>Catch engagements that have stopped moving</div><div class="login-feature"><span class="login-feature-icon">${icon('report', 13)}</span>Summarize activity by project and task</div></div></div><div class="login-footer"><span>ActionTracker workspace</span><span>Server-verified sign-in</span></div></div>
+      <div class="login-panel"><section class="login-card"><header class="login-card-heading"><p class="login-card-eyebrow">SECURE ACCESS</p><h2>Sign in to your workspace</h2><p>Your role and access are assigned by the workspace administrator.</p></header>
+        <form class="login-form" id="login-form" autocomplete="on"><div class="login-field"><label for="login-email">Work email</label><input id="login-email" name="email" type="email" autocomplete="username" placeholder="name@company.com" maxlength="254" required></div><div class="login-field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></div><div class="login-error ${authMessage ? 'is-visible' : ''}" id="login-error" role="alert">${escapeHTML(authMessage)}</div><button class="button button-primary login-submit" type="submit">Sign in ${icon('arrow', 15)}</button></form>
+        <p class="login-help">Need access? Contact your ActionTracker administrator. Account roles cannot be selected or changed from this sign-in page.</p>
+        <div class="login-disclaimer">${icon('lock', 13)}<span>Session cookies are HTTP-only and server-verified. Workspace data is not loaded before authentication.</span></div>
       </section></div>`;
   }
 
-  function setLoginRole(role) {
-    if (!['normal', 'admin'].includes(role)) return;
-    selectedLoginRole = role;
-    $$('.login-role-option').forEach(option => {
-      const selected = option.dataset.role === role;
-      option.classList.toggle('is-selected', selected);
-      option.setAttribute('aria-checked', String(selected));
-      const radio = $('.login-role-radio', option);
-      if (radio) radio.innerHTML = selected ? icon('check', 10) : '';
-    });
+  function renderPasswordChange() {
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M16 3.5 27 8v7.2c0 7.1-4.4 11.6-11 14.1C10.4 26.8 5 22.3 5 15.2V8l11-4.5Z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="m11.5 16.2 3 3 6-6.3" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Account security</span><h1>Set a private password before continuing.</h1><p>Temporary passwords must be replaced before workspace records become available.</p></div><div class="login-footer"><span>${escapeHTML(currentUser.email)}</span><span>Required step</span></div></div><div class="login-panel"><section class="login-card"><header class="login-card-heading"><p class="login-card-eyebrow">PASSWORD UPDATE REQUIRED</p><h2>Choose a new password</h2><p>Your administrator issued a temporary password for this account.</p></header>
+        <form class="login-form" id="password-change-form"><div class="login-field"><label for="current-password">Temporary / current password</label><input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required></div><div class="login-field"><label for="new-password">New password</label><input id="new-password" name="newPassword" type="password" minlength="14" autocomplete="new-password" required><small class="password-rule">Use at least 14 characters and at least three of: lowercase, uppercase, number, symbol.</small></div><div class="login-field"><label for="confirm-password">Confirm new password</label><input id="confirm-password" name="confirmPassword" type="password" minlength="14" autocomplete="new-password" required></div><div class="login-error ${authMessage ? 'is-visible' : ''}" id="login-error" role="alert">${escapeHTML(authMessage)}</div><button class="button button-primary login-submit" type="submit">Update password ${icon('arrow', 15)}</button></form>
+        <div class="login-disclaimer">${icon('lock', 13)}<span>Passwords are salted and hashed on the server. They are never stored in browser storage.</span></div>
+      </section></div>`;
   }
 
   function renderStatusAlerts() {
@@ -464,7 +642,7 @@
         <div class="progress-track" aria-label="${progress}% complete"><div class="progress-fill" style="width:${progress}%"></div></div>
         <div class="project-mini-bottom"><span class="project-task-count">${tasks.filter(task => task.status !== 'done').length} open · ${formatHours(hoursForProject(project.id, thisWeekStart, localISO()))}h this week</span><button class="text-link" data-action="filter-project" data-id="${escapeHTML(project.id)}">Open checklist ${icon('chevron', 12)}</button></div>
       </article>`;
-    }).join('') : `<div class="empty-state"><div><span class="empty-state-icon">${icon('layers')}</span><h3>Start with a project</h3><p>Create your first security engagement to organize tasks and activity.</p><button class="button button-primary button-small" data-action="add-project">${icon('plus', 13)} New project</button></div></div>`;
+      }).join('') : `<div class="empty-state"><div><span class="empty-state-icon">${icon('layers')}</span><h3>Start with a project</h3><p>${isAdmin() ? 'Create your first security engagement to organize tasks and activity.' : 'Ask an administrator to create a project for your team.'}</p>${isAdmin() ? `<button class="button button-primary button-small" data-action="add-project">${icon('plus', 13)} New project</button>` : ''}</div></div>`;
     const focusContent = focus.length ? focus.map(task => {
       const project = projectById(task.projectId);
       const isChecked = task.status === 'done';
@@ -485,9 +663,9 @@
     return `<section class="welcome-band">
       <div class="welcome-copy"><div class="welcome-kicker">${icon('sparkle', 13)} SECURITY WORKSPACE · ${escapeHTML(formatDate(new Date(), { month: 'long', day: 'numeric', year: 'numeric' }).toUpperCase())}</div>
         <h1>${greeting} Your security work, in focus.</h1><p>Keep assessments, hardening actions, and team follow-through moving forward.</p>
-        <div class="demo-note">${icon('info', 13)} Sample entries are included — edit or delete any record to make this yours.</div>
+        <div class="workspace-note">${icon('lock', 13)} Your project data is server-managed and saved only after access checks.</div>
       </div>
-      <div class="welcome-actions"><button class="button button-secondary" data-action="generate-weekly-report">${icon('report')} Weekly report</button><button class="button button-primary" data-action="add-task">${icon('plus')} Add task</button></div>
+      <div class="welcome-actions"><button class="button button-secondary" data-action="generate-weekly-report">${icon('report')} Weekly report</button>${db.projects.length ? `<button class="button button-primary" data-action="add-task">${icon('plus')} Add task</button>` : (isAdmin() ? `<button class="button button-primary" data-action="add-project">${icon('plus')} New project</button>` : '')}</div>
     </section>${renderStatusAlerts()}
 
     <section class="stat-grid" aria-label="Workspace summary">
@@ -535,7 +713,7 @@
     }).join('');
     const headingAction = isAdmin()
       ? `<button class="button button-primary" data-action="add-project">${icon('plus')} New project</button>`
-      : `<button class="button button-primary" data-action="add-task">${icon('plus')} Add task</button>`;
+      : (db.projects.length ? `<button class="button button-primary" data-action="add-task">${icon('plus')} Add task</button>` : '<span class="role-chip">AWAITING PROJECT SETUP</span>');
     const toolbar = `<div class="toolbar"><div class="toolbar-left"><div class="filter-tabs" role="tablist" aria-label="Filter projects">${filters.map(([key, label]) => `<button class="filter-tab ${projectStatusFilter === key ? 'is-active' : ''}" data-action="project-status-filter" data-filter="${key}" role="tab" aria-selected="${projectStatusFilter === key}">${label}${key === 'all' ? ` <span>${db.projects.length}</span>` : ''}</button>`).join('')}</div></div><div class="toolbar-right"><div class="project-view-tools"><span class="muted" style="font-size:9px">${projects.length} project${projects.length === 1 ? '' : 's'}</span><div class="project-view-toggle" role="tablist" aria-label="Project view"><button class="filter-tab ${projectView === 'board' ? 'is-active' : ''}" data-action="project-view" data-view="board" role="tab" aria-selected="${projectView === 'board'}">${icon('layers', 12)} Board</button><button class="filter-tab ${projectView === 'gantt' ? 'is-active' : ''}" data-action="project-view" data-view="gantt" role="tab" aria-selected="${projectView === 'gantt'}">${icon('timeline', 12)} Gantt</button></div></div></div></div>`;
     let content;
     if (projectView === 'gantt') content = renderGantt(projects);
@@ -631,7 +809,7 @@
       const activity = entry.activity;
       const project = projectById(activity.projectId);
       const task = taskById(activity.taskId);
-      return `<article class="timeline-entry"><time class="timeline-time">${escapeHTML(formatTime(activity.time))}</time><span class="timeline-node">${icon(activity.category === 'Hardening' ? 'server' : 'activity', 13)}</span><div class="timeline-entry-content"><h3>${escapeHTML(activity.summary)}</h3><p>${escapeHTML(project?.name || 'Unassigned project')}${task ? ` · ${escapeHTML(task.title)}` : (activity.taskTitle ? ` · ${escapeHTML(activity.taskTitle)}` : '')}</p><div class="timeline-entry-meta"><span>${escapeHTML(activity.category || 'Work log')}</span><span>·</span><span>${formatHours(activity.hours)} hours</span></div></div><div class="timeline-entry-action"><button class="icon-button" title="Edit work log" aria-label="Edit work log" data-action="edit-activity" data-id="${escapeHTML(activity.id)}">${icon('edit', 14)}</button>${isAdmin() ? `<button class="icon-button" title="Delete work log" aria-label="Delete work log" data-action="ask-delete" data-record-type="activity" data-id="${escapeHTML(activity.id)}">${icon('trash', 14)}</button>` : ''}</div></article>`;
+      return `<article class="timeline-entry"><time class="timeline-time">${escapeHTML(formatTime(activity.time))}</time><span class="timeline-node">${icon(activity.category === 'Hardening' ? 'server' : 'activity', 13)}</span><div class="timeline-entry-content"><h3>${escapeHTML(activity.summary)}</h3><p>${escapeHTML(project?.name || 'Unassigned project')}${task ? ` · ${escapeHTML(task.title)}` : (activity.taskTitle ? ` · ${escapeHTML(activity.taskTitle)}` : '')}</p><div class="timeline-entry-meta"><span>${escapeHTML(activity.category || 'Work log')}</span><span>·</span><span>${formatHours(activity.hours)} hours</span></div></div><div class="timeline-entry-action">${isAdmin() || activity.createdBy === currentUser.id ? `<button class="icon-button" title="Edit work log" aria-label="Edit work log" data-action="edit-activity" data-id="${escapeHTML(activity.id)}">${icon('edit', 14)}</button>` : ''}${isAdmin() ? `<button class="icon-button" title="Delete work log" aria-label="Delete work log" data-action="ask-delete" data-record-type="activity" data-id="${escapeHTML(activity.id)}">${icon('trash', 14)}</button>` : ''}</div></article>`;
     }).join('')}</section>`).join('');
     const noResults = `<div class="empty-state"><div><span class="empty-state-icon">${icon('clock')}</span><h3>No timeline entries for this period</h3><p>Adjust the dates or log an activity to build a project history.</p><button class="button button-primary button-small" data-action="add-activity">${icon('plus', 13)} Log activity</button></div></div>`;
     return `<div class="page-heading"><div class="page-heading-copy"><p class="eyebrow">WORK HISTORY</p><h1>Timeline</h1><p>A date-stamped record of work sessions and completed checklist items.</p></div><div class="heading-actions"><button class="button button-primary" data-action="add-activity">${icon('plus')} Log activity</button></div></div>
@@ -694,7 +872,15 @@
     return `<div class="page-heading"><div class="page-heading-copy"><p class="eyebrow">SCOPE &amp; OWNERSHIP</p><h1>Inventory</h1><p>Keep assessment assets, environments, criticality, and ownership together.</p></div><div class="heading-actions">${canEdit ? `<button class="button button-primary" data-action="add-asset">${icon('plus')} Add asset</button>` : '<span class="role-chip">READ ONLY</span>'}</div></div>
       <div class="toolbar"><div class="toolbar-left"><div class="inventory-summary"><strong>${assets.length}</strong> asset${assets.length === 1 ? '' : 's'}${db.assets.length !== assets.length ? ` <span>of ${db.assets.length}</span>` : ''}</div></div><div class="toolbar-right"><label class="search-field">${icon('search', 14)}<input class="input-control" id="asset-search" type="search" placeholder="Search inventory..." value="${escapeHTML(inventorySearch)}" aria-label="Search inventory"></label><select class="select-control" id="inventory-project" aria-label="Filter inventory by project"><option value="all">All projects</option>${db.projects.map(project => `<option value="${escapeHTML(project.id)}" ${inventoryProjectFilter === project.id ? 'selected' : ''}>${escapeHTML(project.name)}</option>`).join('')}</select></div></div>
       <section class="card inventory-table-wrap"><table class="inventory-table"><thead><tr><th>Asset</th><th>Environment</th><th>Criticality</th><th>Owner</th><th>Last reviewed</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty-state"><div><span class="empty-state-icon">${icon('box')}</span><h3>${inventorySearch ? 'No matching assets' : 'No assets in this view'}</h3><p>${inventorySearch ? 'Try another search term.' : 'Add assets to keep scope and ownership visible.'}</p>${canEdit ? `<button class="button button-primary button-small" data-action="add-asset">${icon('plus', 13)} Add asset</button>` : ''}</div></td></tr>`}</tbody></table></section>
-      <div class="report-note" style="margin-top:13px">${icon('info', 14)} Sample inventory uses reserved example domains and documentation IP ranges. Replace them with your authorized scope; avoid storing credentials or secrets here.</div>`;
+      <div class="report-note" style="margin-top:13px">${icon('info', 14)} Record only systems in your authorized scope. Do not store credentials, tokens, or sensitive exploit payloads in inventory notes.</div>`;
+  }
+
+  function renderUsers() {
+    if (!isAdmin()) return '<section class="card empty-state"><div><h3>Administrator access required</h3></div></section>';
+    const rows = adminUsers.map(user => `<tr><td><div class="asset-name"><span class="asset-icon">${icon(user.role === 'admin' ? 'shield' : 'users', 14)}</span><div><strong>${escapeHTML(user.name || user.email)}</strong><small>${escapeHTML(user.email)}${user.id === currentUser.id ? ' · You' : ''}</small></div></div></td><td>${user.role === 'admin' ? '<span class="role-chip is-admin">ADMIN</span>' : '<span class="role-chip">NORMAL USER</span>'}</td><td>${user.active ? '<span class="pill pill-active"><span class="pill-dot"></span>Active</span>' : '<span class="pill pill-complete"><span class="pill-dot"></span>Disabled</span>'}</td><td>${user.mustChangePassword ? '<span class="pill pill-planning">Password update required</span>' : '<span class="muted">—</span>'}</td><td>${user.createdAt ? escapeHTML(formatDate(String(user.createdAt).slice(0, 10))) : '—'}</td><td><div class="inventory-actions">${user.id !== currentUser.id ? `<button class="button ${user.active ? 'button-danger' : 'button-secondary'} button-small" data-action="toggle-user" data-id="${escapeHTML(user.id)}" data-active="${user.active ? 'false' : 'true'}">${user.active ? 'Disable' : 'Enable'}</button>` : '<span class="muted">Current account</span>'}</div></td></tr>`).join('');
+    return `<div class="page-heading"><div class="page-heading-copy"><p class="eyebrow">ADMINISTRATION</p><h1>User access</h1><p>Provision accounts and assign normal-user or administrator roles.</p></div><div class="heading-actions"><button class="button button-primary" data-action="add-user">${icon('plus')} Create account</button></div></div>
+      <div class="report-note" style="margin-bottom:14px">${icon('lock', 14)} Accounts are server-managed. New users receive a temporary password and must replace it at first sign-in. Share temporary credentials through an approved secure channel, not in project notes.</div>
+      <section class="card inventory-table-wrap"><table class="inventory-table"><thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Sign-in requirement</th><th>Created</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty-state"><div><span class="empty-state-icon">${icon('users')}</span><h3>${adminUsersLoading ? 'Loading accounts…' : 'No accounts found'}</h3><p>Bootstrap the first administrator through the deployment environment, then provision normal users here.</p></div></div></td></tr>`}</tbody></table></section>`;
   }
 
   function buildReport(start, end, projectId = 'all') {
@@ -789,6 +975,7 @@
 
   function openTaskModal(taskId = null, presetProjectId = null) {
     const task = taskId ? taskById(taskId) : null;
+    if (!task && !db.projects.length) { toast(isAdmin() ? 'Create a project before adding checklist items.' : 'Ask an administrator to create a project first.', 'error'); return; }
     const projectId = task?.projectId || presetProjectId || db.projects[0]?.id || '';
     const body = `<form id="task-form" data-record-id="${task ? escapeHTML(task.id) : ''}"><div class="modal-body"><div class="form-grid">
       <div class="form-field span-2"><label for="task-title">Task name</label><input id="task-title" name="title" maxlength="120" required placeholder="e.g. Validate privileged access controls" value="${escapeHTML(task?.title || '')}"></div>
@@ -823,6 +1010,8 @@
 
   function openActivityModal(activityId = null) {
     const activity = activityId ? db.activities.find(item => item.id === activityId) : null;
+    if (!activity && !db.projects.length) { toast(isAdmin() ? 'Create a project before logging activity.' : 'Ask an administrator to create a project first.', 'error'); return; }
+    if (activity && !isAdmin() && activity.createdBy !== currentUser.id) { toast('You can edit only your own work logs.', 'error'); return; }
     const projectId = activity?.projectId || db.projects[0]?.id || '';
     const selectedTaskId = activity?.taskId || '';
     const categories = ['Assessment', 'Validation', 'Hardening', 'Coordination', 'Reporting', 'Other'];
@@ -856,6 +1045,12 @@
     openModal(asset ? 'Edit inventory item' : 'Add an asset', asset ? 'Keep the scope record accurate and actionable.' : 'Record an in-scope system, service, or other asset.', body, '', { wide: true });
   }
 
+  function openUserModal() {
+    if (!isAdmin()) { toast('Administrator permission is required to manage accounts.', 'error'); return; }
+    const body = `<form id="user-form"><div class="modal-body"><div class="form-grid"><div class="form-field span-2"><label for="account-name">Display name</label><input id="account-name" name="name" maxlength="100" required autocomplete="name" placeholder="Security analyst"></div><div class="form-field span-2"><label for="account-email">Work email</label><input id="account-email" name="email" type="email" maxlength="254" required autocomplete="off" placeholder="name@company.com"></div><div class="form-field"><label for="account-role">Role</label><select id="account-role" name="role"><option value="user">Normal user</option><option value="admin">Admin</option></select></div><div class="form-field"><label for="account-password">Temporary password</label><input id="account-password" name="password" type="password" minlength="14" maxlength="256" required autocomplete="new-password"></div><div class="form-field span-2"><p class="form-hint">Use at least 14 characters and at least three character types. The user will be required to change it before accessing workspace data.</p></div><div class="form-error" id="user-error"></div></div></div><footer class="modal-footer"><span></span><div class="modal-footer-right"><button type="button" class="button button-secondary button-small" data-action="close-modal">Cancel</button><button type="submit" class="button button-primary button-small">Create account</button></div></footer></form>`;
+    openModal('Create a user account', 'Assign a server-enforced role and issue a one-time password.', body, '', { wide: true });
+  }
+
   function openDeleteConfirm(type, id) {
     pendingDelete = { type, id };
     const names = { task: 'checklist item', project: 'project', activity: 'work log', asset: 'asset' };
@@ -870,7 +1065,7 @@
     openModal(`Delete ${names[type] || 'record'}?`, 'Review the impact before removing this record.', body, '');
   }
 
-  function deleteRecord(type, id) {
+  async function deleteRecord(type, id) {
     if (!isAdmin()) { toast('Admin access is required to delete records.', 'error'); return; }
     if (type === 'task') {
       const task = taskById(id);
@@ -891,7 +1086,7 @@
       if (timelineProject === id) timelineProject = 'all';
       if (reportProjectFilter === id) reportProjectFilter = 'all';
     }
-    persist();
+    if (!await persist()) return;
     $('#modal-root').innerHTML = '';
     reportResult = null;
     render();
@@ -906,7 +1101,7 @@
     error.classList.add('is-visible');
   }
 
-  function handleTaskSubmit(form) {
+  async function handleTaskSubmit(form) {
     const data = new FormData(form);
     const title = String(data.get('title') || '').trim();
     const projectId = String(data.get('projectId') || '');
@@ -931,14 +1126,14 @@
     };
     if (existing) db.tasks[db.tasks.findIndex(item => item.id === id)] = task;
     else db.tasks.push(task);
-    persist();
+    if (!await persist()) return;
     $('#modal-root').innerHTML = '';
     reportResult = null;
     render();
     toast(existing ? 'Checklist item updated.' : 'Task added to your checklist.');
   }
 
-  function handleProjectSubmit(form) {
+  async function handleProjectSubmit(form) {
     if (!isAdmin()) { toast('Admin access is required to manage projects.', 'error'); return; }
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
@@ -963,14 +1158,14 @@
     };
     if (existing) db.projects[db.projects.findIndex(item => item.id === id)] = project;
     else db.projects.push(project);
-    persist();
+    if (!await persist()) return;
     $('#modal-root').innerHTML = '';
     reportResult = null;
     render();
     toast(existing ? 'Project details updated.' : 'Project created.');
   }
 
-  function handleActivitySubmit(form) {
+  async function handleActivitySubmit(form) {
     const data = new FormData(form);
     const summary = String(data.get('summary') || '').trim();
     const projectId = String(data.get('projectId') || '');
@@ -985,6 +1180,7 @@
     if (linkedTask && linkedTask.projectId !== projectId) return setFormError(form, 'The selected task belongs to a different project.');
     const id = form.dataset.recordId;
     const existing = id ? db.activities.find(item => item.id === id) : null;
+    if (existing && !isAdmin() && existing.createdBy !== currentUser.id) return setFormError(form, 'You can edit only your own work logs.');
     const activity = {
       id: existing?.id || newId('activity'),
       projectId,
@@ -994,18 +1190,19 @@
       time: String(data.get('time') || ''),
       hours,
       category: String(data.get('category') || 'Assessment'),
-      summary
+      summary,
+      createdBy: existing?.createdBy || currentUser.id
     };
     if (existing) db.activities[db.activities.findIndex(item => item.id === id)] = activity;
     else db.activities.push(activity);
-    persist();
+    if (!await persist()) return;
     $('#modal-root').innerHTML = '';
     reportResult = null;
     render();
     toast(existing ? 'Work log updated.' : 'Activity added to your timeline.');
   }
 
-  function handleAssetSubmit(form) {
+  async function handleAssetSubmit(form) {
     if (!isAdmin()) { toast('Admin access is required to update inventory.', 'error'); return; }
     const data = new FormData(form);
     const name = String(data.get('name') || '').trim();
@@ -1025,18 +1222,18 @@
     };
     if (existing) db.assets[db.assets.findIndex(item => item.id === id)] = asset;
     else db.assets.push(asset);
-    persist();
+    if (!await persist()) return;
     $('#modal-root').innerHTML = '';
     render();
     toast(existing ? 'Inventory item updated.' : 'Asset added to inventory.');
   }
 
-  function setTaskStatus(id, status) {
+  async function setTaskStatus(id, status) {
     const task = taskById(id);
     if (!task) return;
     task.status = status;
     task.completedAt = status === 'done' ? (task.completedAt || localISO()) : null;
-    persist();
+    if (!await persist()) return;
     reportResult = null;
     render();
     toast(status === 'done' ? 'Checklist item marked complete.' : 'Checklist item reopened.');
@@ -1097,7 +1294,7 @@
         lines.push('');
       });
     });
-    lines.push('---', '_Generated by ActionTracker. Workspace data is stored locally in the browser._');
+    lines.push('---', '_Generated by ActionTracker. Access requires an authenticated workspace account._');
     return lines.join('\n');
   }
 
@@ -1152,11 +1349,13 @@
   }
 
   function navigate(page) {
-    if (!['dashboard', 'projects', 'timeline', 'checklist', 'inventory', 'reports'].includes(page)) return;
+    if (!['dashboard', 'projects', 'timeline', 'checklist', 'inventory', 'reports', 'users'].includes(page)) return;
+    if (page === 'users' && !isAdmin()) return toast('Administrator permission is required to manage accounts.', 'error');
     currentPage = page;
     closeSidebar();
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (page === 'users' && !adminUsersLoaded) loadAdminUsers();
   }
 
   document.addEventListener('click', event => {
@@ -1172,25 +1371,13 @@
       return;
     }
     const { action, id } = actionElement.dataset;
-    if (action === 'select-login-role') { setLoginRole(actionElement.dataset.role); return; }
-    if (action === 'fill-demo') {
-      const role = actionElement.dataset.role;
-      const account = DEMO_ACCOUNTS[role];
-      if (account) {
-        setLoginRole(role);
-        $('#login-email').value = account.email;
-        $('#login-password').value = account.password;
-        $('#login-error')?.classList.remove('is-visible');
-      }
-      return;
-    }
     if (action === 'logout') {
-      try { sessionStorage.removeItem('actiontracker.session'); } catch (error) { /* session storage may be unavailable */ }
-      currentUser = null;
       $('#modal-root').innerHTML = '';
-      render();
+      signOut();
       return;
     }
+    if (action === 'add-user') { openUserModal(); return; }
+    if (action === 'toggle-user') { toggleUser(id, actionElement.dataset.active === 'true'); return; }
     if (action === 'open-project') {
       projectStatusFilter = 'all';
       projectView = 'board';
@@ -1254,21 +1441,13 @@
     const form = event.target;
     if (form.id === 'login-form') {
       event.preventDefault();
-      const data = new FormData(form);
-      const email = String(data.get('email') || '').trim().toLowerCase();
-      const password = String(data.get('password') || '');
-      const account = DEMO_ACCOUNTS[selectedLoginRole];
-      if (!account || email !== account.email || password !== account.password) {
-        const error = $('#login-error');
-        error.textContent = `Those preview credentials do not match the ${selectedLoginRole === 'admin' ? 'Admin' : 'Normal user'} role.`;
-        error.classList.add('is-visible');
-        return;
-      }
-      currentUser = { email: account.email, role: selectedLoginRole, name: account.name };
-      try { sessionStorage.setItem('actiontracker.session', JSON.stringify(currentUser)); } catch (storageError) { /* session remains available in memory */ }
-      currentPage = 'dashboard';
-      render();
-      toast(`Signed in as ${selectedLoginRole === 'admin' ? 'Admin' : 'Normal user'}.`);
+      submitLogin(form);
+    } else if (form.id === 'password-change-form') {
+      event.preventDefault();
+      submitPasswordChange(form);
+    } else if (form.id === 'user-form') {
+      event.preventDefault();
+      submitUser(form);
     } else if (form.id === 'task-form') {
       event.preventDefault();
       handleTaskSubmit(form);
@@ -1299,11 +1478,7 @@
   document.addEventListener('change', event => {
     const target = event.target;
     if (target.id === 'status-alert-threshold') {
-      if (!isAdmin()) return toast('Only an admin can change the status-alert threshold.', 'error');
-      db.settings = { ...(db.settings || {}), staleAfterDays: Math.max(1, Number(target.value) || 7) };
-      persist();
-      render();
-      toast(`Status alerts now trigger after ${staleAfterDays()} days.`);
+      updateAlertThreshold(target.value);
     } else if (target.id === 'activity-project') {
       const taskSelect = $('#activity-task');
       if (taskSelect) taskSelect.innerHTML = taskOptions(target.value, '');
@@ -1363,5 +1538,5 @@
   });
   $('#mobile-scrim').addEventListener('click', closeSidebar);
   fillStaticIcons();
-  render();
+  initializeAuth();
 })();

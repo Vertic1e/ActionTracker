@@ -160,8 +160,8 @@ svg { display: block; }
 .welcome-band h1 { margin: 0; color: #1d3344; font-size: clamp(22px, 2.2vw, 29px); font-weight: 680; letter-spacing: -1.1px; line-height: 1.2; }
 .welcome-band p { margin: 7px 0 0; color: #718394; font-size: 11px; }
 .welcome-actions { position: relative; z-index: 1; display: flex; flex: 0 0 auto; gap: 8px; }
-.demo-note { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: #778a98; font-size: 9px; }
-.demo-note svg { width: 13px; height: 13px; color: #789e9a; }
+.workspace-note { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; color: #778a98; font-size: 9px; }
+.workspace-note svg { width: 13px; height: 13px; color: #789e9a; }
 .stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-bottom: 17px; }
 .stat-card { display: flex; min-height: 104px; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 17px 17px 14px; }
 .stat-label { margin: 0; color: #778598; font-size: 10px; font-weight: 550; }
@@ -519,17 +519,7 @@ svg { display: block; }
 .login-card-eyebrow { margin: 0 0 8px; color: #148c7d; font-size: 9px; font-weight: 750; letter-spacing: 1.2px; text-transform: uppercase; }
 .login-card h2 { margin: 0; color: #1e3044; font-size: 27px; font-weight: 700; letter-spacing: -1px; }
 .login-card-heading p { margin: 7px 0 0; color: #7e8d9d; font-size: 11px; }
-.login-role-label { display: block; margin: 0 0 7px; color: #586a7e; font-size: 9px; font-weight: 700; }
-.login-role-options { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-bottom: 17px; }
-.login-role-option { display: flex; min-height: 64px; align-items: center; gap: 10px; padding: 10px 11px; border: 1px solid #e0e6ec; border-radius: 9px; background: #fff; cursor: pointer; transition: .15s ease; }
-.login-role-option:hover { border-color: #bddbd5; }
-.login-role-option.is-selected { border-color: #54b5a7; box-shadow: 0 0 0 2px rgba(14, 147, 132, .09); background: #f5fbfa; }
-.login-role-radio { display: grid; width: 15px; height: 15px; flex: 0 0 15px; place-items: center; border: 1px solid #c7d1da; border-radius: 50%; color: white; }
-.login-role-option.is-selected .login-role-radio { border-color: #149587; background: #149587; }
-.login-role-radio svg { width: 10px; height: 10px; stroke-width: 2.7; }
-.login-role-text { display: grid; gap: 2px; }
-.login-role-text strong { color: #314459; font-size: 10px; font-weight: 680; }
-.login-role-text small { color: #8794a2; font-size: 8px; }
+
 .login-form { display: grid; gap: 13px; }
 .login-field { display: grid; gap: 5px; }
 .login-field label { color: #5b6b7f; font-size: 9px; font-weight: 680; }
@@ -537,16 +527,10 @@ svg { display: block; }
 .login-field input::placeholder { color: #a5afbb; }
 .login-error { display: none; padding: 9px 10px; border: 1px solid #f0d3d5; border-radius: 7px; color: #a54149; background: #fff5f6; font-size: 9px; }
 .login-error.is-visible { display: block; }
+.login-help { margin: 15px 0 0; color: #8592a0; font-size: 9px; line-height: 1.55; }
+.password-rule { color: #8a97a5; font-size: 8px; line-height: 1.45; }
 .login-submit { width: 100%; min-height: 42px; margin-top: 2px; }
-.login-divider { display: flex; align-items: center; gap: 10px; margin: 19px 0 12px; color: #9aa5b1; font-size: 8px; }
-.login-divider::before, .login-divider::after { height: 1px; flex: 1; background: #e8edf1; content: ""; }
-.demo-accounts { display: grid; gap: 7px; }
-.demo-account { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 10px; border: 1px solid #e7ebef; border-radius: 7px; color: #68788a; background: #fff; text-align: left; cursor: pointer; }
-.demo-account:hover { border-color: #bcdad5; background: #f9fcfb; }
-.demo-account-copy { display: grid; gap: 2px; }
-.demo-account-copy strong { color: #43566b; font-size: 9px; font-weight: 650; }
-.demo-account-copy small { color: #8d99a7; font-size: 8px; }
-.demo-account > span:last-child { color: #0e8a7d; font-size: 9px; font-weight: 700; }
+
 .login-disclaimer { display: flex; align-items: flex-start; gap: 7px; margin-top: 17px; padding: 10px 11px; border: 1px solid #eee6d8; border-radius: 7px; color: #8b7b60; background: #fffaf0; font-size: 8px; line-height: 1.55; }
 .login-disclaimer svg { width: 13px; height: 13px; flex: 0 0 13px; color: #b38b43; }
 
