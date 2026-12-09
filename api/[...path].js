@@ -24,6 +24,7 @@ const { emptyWorkspace, normalizeWorkspace } = require('../lib/workspace');
 
 const MAX_LOGIN_FAILURES_PER_EMAIL = 8;
 const MAX_LOGIN_FAILURES_PER_IP = 40;
+const INVITATION_TTL_SECONDS = 60 * 60 * 24 * 7;
 const USER_ID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 const dummySalt = Buffer.from('actiontracker-dummy-salt-32bytes!').subarray(0, 16);
 const dummyHash = `scrypt$16384$8$1$${dummySalt.toString('base64url')}$${scryptSync('not-a-real-account-password', dummySalt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 }).toString('base64url')}`;
@@ -329,6 +330,180 @@ async function handleUserCreate(req, res, pool) {
   }
 }
 
+function publicInvitation(invitation) {
+  return {
+    id: invitation.id,
+    email: invitation.email,
+    createdBy: invitation.created_by,
+    createdByName: invitation.created_by_name,
+    createdAt: invitation.created_at,
+    expiresAt: invitation.expires_at,
+    acceptedAt: invitation.accepted_at,
+    revokedAt: invitation.revoked_at
+  };
+}
+
+async function handleInvitationsGet(req, res, pool) {
+  const session = await getAuthenticatedSession(req, res, pool);
+  if (!session) return;
+  const isWorkspaceAdmin = session.user.role === 'admin';
+  const result = await pool.query(
+    `SELECT i.id, i.email, i.created_by, u.display_name AS created_by_name,
+            i.created_at, i.expires_at, i.accepted_at, i.revoked_at
+     FROM app_invitations i
+     JOIN app_users u ON u.id = i.created_by
+     ${isWorkspaceAdmin ? '' : 'WHERE i.created_by = $1'}
+     ORDER BY i.created_at DESC
+     LIMIT 100`,
+    isWorkspaceAdmin ? [] : [session.user.id]
+  );
+  sendJson(res, 200, { invitations: result.rows.map(publicInvitation) });
+}
+
+async function handleInvitationCreate(req, res, pool) {
+  requireSameOrigin(req);
+  requireJson(req);
+  const session = await getAuthenticatedSession(req, res, pool);
+  if (!session) return;
+  const body = bodyOf(req);
+  const email = normalizeEmail(body.email);
+  if (!isValidEmail(email)) throw new HttpError(400, 'Enter a valid email address.', 'invalid_email');
+  const existingAccount = await pool.query('SELECT id FROM app_users WHERE email = $1 LIMIT 1', [email]);
+  if (existingAccount.rowCount) throw new HttpError(409, 'An account with that email already exists. Ask an administrator to manage the existing account.', 'email_exists');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const accountCheck = await client.query('SELECT id FROM app_users WHERE email = $1 LIMIT 1', [email]);
+    if (accountCheck.rowCount) throw new HttpError(409, 'An account with that email already exists. Ask an administrator to manage the existing account.', 'email_exists');
+    const pending = await client.query(
+      `SELECT id FROM app_invitations
+       WHERE email = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW()
+       FOR UPDATE`,
+      [email]
+    );
+    if (pending.rowCount) throw new HttpError(409, 'An unexpired invitation already exists for that email.', 'invitation_exists');
+    await client.query(
+      `UPDATE app_invitations SET revoked_at = NOW()
+       WHERE email = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
+      [email]
+    );
+    const id = randomUUID();
+    const token = randomSessionToken();
+    const expiresAt = new Date(Date.now() + INVITATION_TTL_SECONDS * 1000);
+    const inserted = await client.query(
+      `INSERT INTO app_invitations (id, email, token_hash, created_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, email, created_by, expires_at, created_at, accepted_at, revoked_at`,
+      [id, email, sha256(token), session.user.id, expiresAt]
+    );
+    await client.query('COMMIT');
+    const invitation = { ...inserted.rows[0], created_by_name: session.user.display_name };
+    sendJson(res, 201, { invitation: publicInvitation(invitation), token });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') throw new HttpError(409, 'An invitation is already pending for that email.', 'invitation_exists');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function handleInvitationLookup(req, res, pool) {
+  requireSameOrigin(req);
+  requireJson(req);
+  const body = bodyOf(req);
+  const token = typeof body.token === 'string' ? body.token : '';
+  if (token.length < 32 || token.length > 128) throw new HttpError(410, 'This invitation is invalid, expired, or has already been used.', 'invitation_unavailable');
+  const result = await pool.query(
+    `SELECT email, expires_at FROM app_invitations
+     WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW()`,
+    [sha256(token)]
+  );
+  if (!result.rowCount) throw new HttpError(410, 'This invitation is invalid, expired, or has already been used.', 'invitation_unavailable');
+  sendJson(res, 200, { invitation: { email: result.rows[0].email, expiresAt: result.rows[0].expires_at } });
+}
+
+async function handleInvitationAccept(req, res, pool) {
+  requireSameOrigin(req);
+  requireJson(req);
+  const body = bodyOf(req);
+  const token = typeof body.token === 'string' ? body.token : '';
+  const name = typeof body.name === 'string' ? body.name.trim() : '';
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (token.length < 32 || token.length > 128) throw new HttpError(410, 'This invitation is invalid, expired, or has already been used.', 'invitation_unavailable');
+  if (!name || name.length > 100) throw new HttpError(400, 'Display name is required (100 characters maximum).', 'invalid_name');
+  if (!isStrongPassword(password)) throw new HttpError(400, 'Use at least 14 characters with at least three character types.', 'weak_password');
+
+  const client = await pool.connect();
+  let sessionToken;
+  let createdUser;
+  try {
+    await client.query('BEGIN');
+    const invitation = await client.query(
+      `SELECT id, email FROM app_invitations
+       WHERE token_hash = $1 AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > NOW()
+       FOR UPDATE`,
+      [sha256(token)]
+    );
+    if (!invitation.rowCount) throw new HttpError(410, 'This invitation is invalid, expired, or has already been used.', 'invitation_unavailable');
+    const email = invitation.rows[0].email;
+    const existing = await client.query('SELECT id FROM app_users WHERE email = $1 LIMIT 1', [email]);
+    if (existing.rowCount) throw new HttpError(409, 'An account with this email already exists. Contact your administrator.', 'email_exists');
+
+    const userId = randomUUID();
+    const passwordHash = await hashPassword(password);
+    const inserted = await client.query(
+      `INSERT INTO app_users (id, email, display_name, role, password_hash, active, must_change_password)
+       VALUES ($1, $2, $3, 'user', $4, TRUE, FALSE)
+       RETURNING id, email, display_name, role, active, must_change_password, created_at`,
+      [userId, email, name, passwordHash]
+    );
+    await client.query('UPDATE app_invitations SET accepted_by = $1, accepted_at = NOW() WHERE id = $2', [userId, invitation.rows[0].id]);
+    sessionToken = await insertSession(client, userId);
+    createdUser = inserted.rows[0];
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (error.code === '23505') throw new HttpError(409, 'An account with this email already exists. Contact your administrator.', 'email_exists');
+    throw error;
+  } finally {
+    client.release();
+  }
+  setSessionCookie(req, res, sessionToken, SESSION_TTL_SECONDS);
+  sendJson(res, 201, { user: publicUser(createdUser) });
+}
+
+async function handleInvitationRevoke(req, res, pool, id) {
+  requireSameOrigin(req);
+  requireJson(req);
+  const session = await getAuthenticatedSession(req, res, pool);
+  if (!session) return;
+  if (!USER_ID_RE.test(id || '')) throw new HttpError(400, 'Invitation id is invalid.', 'invalid_invitation_id');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await client.query(
+      `SELECT id, created_by, accepted_at, revoked_at FROM app_invitations WHERE id = $1 FOR UPDATE`,
+      [id]
+    );
+    if (!result.rowCount || (result.rows[0].created_by !== session.user.id && session.user.role !== 'admin')) {
+      throw new HttpError(404, 'Invitation not found.', 'invitation_not_found');
+    }
+    if (result.rows[0].accepted_at || result.rows[0].revoked_at) {
+      throw new HttpError(409, 'This invitation is no longer pending.', 'invitation_not_pending');
+    }
+    await client.query('UPDATE app_invitations SET revoked_at = NOW() WHERE id = $1', [id]);
+    await client.query('COMMIT');
+    sendJson(res, 200, { ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 async function handleUserUpdate(req, res, pool, id) {
   requireSameOrigin(req);
   requireJson(req);
@@ -359,7 +534,14 @@ async function handleUserUpdate(req, res, pool, id) {
        RETURNING id, email, display_name, role, active, must_change_password, created_at`,
       [active, role, id]
     );
-    if (!active) await client.query('DELETE FROM app_sessions WHERE user_id = $1', [id]);
+    if (!active) {
+      await client.query('DELETE FROM app_sessions WHERE user_id = $1', [id]);
+      await client.query(
+        `UPDATE app_invitations SET revoked_at = NOW()
+         WHERE created_by = $1 AND accepted_at IS NULL AND revoked_at IS NULL`,
+        [id]
+      );
+    }
     await client.query('COMMIT');
     sendJson(res, 200, { user: publicUser(updated.rows[0]) });
   } catch (error) {
@@ -406,6 +588,27 @@ async function handler(req, res) {
     if (path === '/admin/users' && method === 'POST') {
       const pool = await ensureSchema();
       return await handleUserCreate(req, res, pool);
+    }
+    if (path === '/invitations' && method === 'GET') {
+      const pool = await ensureSchema();
+      return await handleInvitationsGet(req, res, pool);
+    }
+    if (path === '/invitations' && method === 'POST') {
+      const pool = await ensureSchema();
+      return await handleInvitationCreate(req, res, pool);
+    }
+    if (path === '/invitations/lookup' && method === 'POST') {
+      const pool = await ensureSchema();
+      return await handleInvitationLookup(req, res, pool);
+    }
+    if (path === '/invitations/accept' && method === 'POST') {
+      const pool = await ensureSchema();
+      return await handleInvitationAccept(req, res, pool);
+    }
+    const invitationMatch = path.match(/^\/invitations\/([^/]+)$/);
+    if (invitationMatch && method === 'DELETE') {
+      const pool = await ensureSchema();
+      return await handleInvitationRevoke(req, res, pool, invitationMatch[1]);
     }
     const userMatch = path.match(/^\/admin\/users\/([^/]+)$/);
     if (userMatch && method === 'PATCH') {

@@ -189,6 +189,13 @@
   let reportProjectFilter = 'all';
   let reportResult = null;
   let pendingDelete = null;
+  let invitations = [];
+  let invitationsLoaded = false;
+  let invitationsLoading = false;
+  let createdInvitationLink = null;
+  let invitationInfo = null;
+  let invitationError = '';
+  let pendingInviteToken = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite') || '';
 
   function clone(value) {
     return JSON.parse(JSON.stringify(value));
@@ -245,9 +252,49 @@
     }
   }
 
+  async function loadInvitations(showErrors = true) {
+    if (!currentUser) return;
+    const requestedUserId = currentUser.id;
+    const requestedGeneration = authGeneration;
+    invitationsLoading = true;
+    try {
+      const response = await apiRequest('/api/invitations');
+      if (currentUser?.id !== requestedUserId || authGeneration !== requestedGeneration) return;
+      invitations = Array.isArray(response.invitations) ? response.invitations : [];
+      invitationsLoaded = true;
+    } catch (error) {
+      if (currentUser?.id !== requestedUserId || authGeneration !== requestedGeneration) return;
+      if (error.status === 401) return handleExpiredSession();
+      if (showErrors) toast(error.message, 'error');
+    } finally {
+      if (currentUser?.id === requestedUserId && authGeneration === requestedGeneration) {
+        invitationsLoading = false;
+        if (currentPage === 'invites') render();
+      }
+    }
+  }
+
   async function initializeAuth() {
     authStatus = 'checking';
+    authMessage = '';
     render();
+    if (pendingInviteToken) {
+      try {
+        const response = await apiRequest('/api/invitations/lookup', {
+          method: 'POST',
+          body: JSON.stringify({ token: pendingInviteToken })
+        });
+        invitationInfo = response.invitation;
+        invitationError = '';
+      } catch (error) {
+        invitationInfo = null;
+        invitationError = error.message || 'This invitation is unavailable.';
+      }
+      currentUser = null;
+      authStatus = 'ready';
+      render();
+      return;
+    }
     try {
       const response = await apiRequest('/api/auth/session');
       currentUser = response.user;
@@ -331,6 +378,10 @@
     adminUsers = [];
     adminUsersLoaded = false;
     adminUsersLoading = false;
+    invitations = [];
+    invitationsLoaded = false;
+    invitationsLoading = false;
+    createdInvitationLink = null;
     reportResult = null;
     pendingDelete = null;
     const page = $('#page-content');
@@ -377,6 +428,128 @@
     } catch (error) {
       setFormError(form, error.message);
     }
+  }
+
+  async function submitInvitation(form) {
+    if (!currentUser) return;
+    const data = new FormData(form);
+    const email = String(data.get('email') || '').trim();
+    const submit = form.querySelector('button[type="submit"]');
+    const errorNode = $('#invite-error');
+    if (errorNode) {
+      errorNode.textContent = '';
+      errorNode.classList.remove('is-visible');
+    }
+    if (submit) submit.disabled = true;
+    try {
+      const response = await apiRequest('/api/invitations', {
+        method: 'POST',
+        body: JSON.stringify({ email })
+      });
+      const token = response.token;
+      createdInvitationLink = {
+        email: response.invitation.email,
+        url: `${window.location.origin}${window.location.pathname}#invite=${encodeURIComponent(token)}`
+      };
+      invitationsLoaded = false;
+      await loadInvitations(false);
+      render();
+      toast('Invitation link created. Copy it and send it securely to the intended person.');
+    } catch (error) {
+      if (error.status === 401) return handleExpiredSession();
+      if (errorNode) {
+        errorNode.textContent = error.message || 'The invitation could not be created.';
+        errorNode.classList.add('is-visible');
+      } else toast(error.message, 'error');
+      if (submit) submit.disabled = false;
+    }
+  }
+
+  async function submitInvitationAccept(form) {
+    const data = new FormData(form);
+    const name = String(data.get('name') || '').trim();
+    const password = String(data.get('password') || '');
+    const confirmPassword = String(data.get('confirmPassword') || '');
+    const errorNode = $('#invite-accept-error');
+    const submit = form.querySelector('button[type="submit"]');
+    if (errorNode) {
+      errorNode.textContent = '';
+      errorNode.classList.remove('is-visible');
+    }
+    if (password !== confirmPassword) {
+      if (errorNode) {
+        errorNode.textContent = 'The passwords do not match.';
+        errorNode.classList.add('is-visible');
+      }
+      return;
+    }
+    if (submit) submit.disabled = true;
+    try {
+      const response = await apiRequest('/api/invitations/accept', {
+        method: 'POST',
+        body: JSON.stringify({ token: pendingInviteToken, name, password })
+      });
+      currentUser = response.user;
+      pendingInviteToken = '';
+      invitationInfo = null;
+      invitationError = '';
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+      currentPage = 'dashboard';
+      authStatus = 'ready';
+      authMessage = '';
+      await loadWorkspace();
+      render();
+      toast('Welcome to the shared workspace.');
+    } catch (error) {
+      if (errorNode) {
+        errorNode.textContent = error.message || 'The invitation could not be accepted.';
+        errorNode.classList.add('is-visible');
+      }
+      if (submit) submit.disabled = false;
+      if (error.status === 410) {
+        invitationError = error.message;
+        invitationInfo = null;
+      }
+    }
+  }
+
+  async function revokeInvitation(id) {
+    try {
+      await apiRequest(`/api/invitations/${encodeURIComponent(id)}`, { method: 'DELETE', body: '{}' });
+      invitationsLoaded = false;
+      await loadInvitations(false);
+      toast('Invitation link revoked.');
+    } catch (error) {
+      if (error.status === 401) return handleExpiredSession();
+      toast(error.message || 'The invitation could not be revoked.', 'error');
+    }
+  }
+
+  async function copyInvitationLink() {
+    const input = $('#created-invite-link');
+    if (!input || !createdInvitationLink) return;
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(createdInvitationLink.url);
+      else {
+        input.focus();
+        input.select();
+        document.execCommand('copy');
+      }
+      toast('Invitation link copied. Share it only with the intended person.');
+    } catch (error) {
+      input.focus();
+      input.select();
+      toast('Clipboard access was blocked. The link is selected so you can copy it manually.', 'error');
+    }
+  }
+
+  function cancelInvitation() {
+    pendingInviteToken = '';
+    invitationInfo = null;
+    invitationError = '';
+    authMessage = '';
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    render();
   }
 
   async function toggleUser(id, active) {
@@ -526,6 +699,17 @@
   function render() {
     const appShell = $('#app-shell');
     const loginScreen = $('#login-screen');
+    if (pendingInviteToken) {
+      appShell?.classList.add('is-hidden');
+      if (loginScreen) {
+        loginScreen.classList.remove('is-hidden');
+        loginScreen.innerHTML = authStatus === 'checking'
+          ? renderInvitationLoading()
+          : (invitationInfo ? renderInvitationAccept() : renderInvitationUnavailable());
+        fillStaticIcons(loginScreen);
+      }
+      return;
+    }
     if (authStatus === 'checking' || !currentUser || currentUser.mustChangePassword) {
       appShell?.classList.add('is-hidden');
       if (loginScreen) {
@@ -538,7 +722,7 @@
     loginScreen?.classList.add('is-hidden');
     appShell?.classList.remove('is-hidden');
     if (currentPage === 'users' && !isAdmin()) currentPage = 'dashboard';
-    const pageTitles = { dashboard: 'Overview', projects: 'Projects', timeline: 'Timeline', checklist: 'Checklist', inventory: 'Inventory', reports: 'Reports', users: 'User access' };
+    const pageTitles = { dashboard: 'Overview', projects: 'Projects', timeline: 'Timeline', checklist: 'Checklist', inventory: 'Inventory', reports: 'Reports', invites: 'Invite people', users: 'User access' };
     const title = pageTitles[currentPage] || 'Overview';
     const crumb = $('#breadcrumb-current');
     if (crumb) crumb.textContent = title;
@@ -580,6 +764,7 @@
       checklist: renderChecklist,
       inventory: renderInventory,
       reports: renderReports,
+      invites: renderInvitations,
       users: renderUsers
     };
     page.innerHTML = (views[currentPage] || renderDashboard)();
@@ -604,6 +789,24 @@
         <form class="login-form" id="password-change-form"><div class="login-field"><label for="current-password">Temporary / current password</label><input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required></div><div class="login-field"><label for="new-password">New password</label><input id="new-password" name="newPassword" type="password" minlength="14" autocomplete="new-password" required><small class="password-rule">Use at least 14 characters and at least three of: lowercase, uppercase, number, symbol.</small></div><div class="login-field"><label for="confirm-password">Confirm new password</label><input id="confirm-password" name="confirmPassword" type="password" minlength="14" autocomplete="new-password" required></div><div class="login-error ${authMessage ? 'is-visible' : ''}" id="login-error" role="alert">${escapeHTML(authMessage)}</div><button class="button button-primary login-submit" type="submit">Update password ${icon('arrow', 15)}</button></form>
         <div class="login-disclaimer">${icon('lock', 13)}<span>Passwords are salted and hashed on the server. They are never stored in browser storage.</span></div>
       </section></div>`;
+  }
+
+  function renderInvitationLoading() {
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark">${icon('users', 18)}</span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Workspace invitation</span><h1>A secure place to coordinate project work.</h1><p>Verifying the one-time invitation before showing account details.</p></div><div class="login-footer"><span>ActionTracker workspace</span><span>Secure invitation</span></div></div><div class="login-panel"><section class="login-card"><p class="login-card-eyebrow">VERIFY INVITATION</p><h2>Checking your link</h2><p class="muted">Confirming that this invitation is still valid…</p></section></div>`;
+  }
+
+  function renderInvitationAccept() {
+    const expiry = invitationInfo.expiresAt ? formatDate(String(invitationInfo.expiresAt).slice(0, 10)) : 'soon';
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark">${icon('users', 18)}</span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Shared workspace</span><h1>Join your team’s project tracking.</h1><p>Accept the invitation to work with projects, schedules, checklists, timelines, and reports.</p><div class="login-feature-list"><div class="login-feature"><span class="login-feature-icon">${icon('lock', 13)}</span>This link can be used once and expires ${escapeHTML(expiry)}</div><div class="login-feature"><span class="login-feature-icon">${icon('users', 13)}</span>You’ll join as a normal user, not an administrator</div></div></div><div class="login-footer"><span>ActionTracker workspace</span><span>Normal-user access</span></div></div>
+      <div class="login-panel"><section class="login-card"><header class="login-card-heading"><p class="login-card-eyebrow">ACCEPT INVITATION</p><h2>Create your account</h2><p>Choose a password to access the shared workspace.</p></header>
+        <div class="invite-email-card"><span class="muted">Invitation for</span><strong>${escapeHTML(invitationInfo.email)}</strong></div>
+        <form class="login-form" id="invite-accept-form"><div class="login-field"><label for="invite-name">Your name</label><input id="invite-name" name="name" type="text" maxlength="100" autocomplete="name" required></div><div class="login-field"><label for="invite-password">Choose a password</label><input id="invite-password" name="password" type="password" minlength="14" maxlength="256" autocomplete="new-password" required><small class="password-rule">Use at least 14 characters and at least three of: lowercase, uppercase, number, symbol.</small></div><div class="login-field"><label for="invite-password-confirm">Confirm password</label><input id="invite-password-confirm" name="confirmPassword" type="password" minlength="14" maxlength="256" autocomplete="new-password" required></div><div class="login-error" id="invite-accept-error" role="alert"></div><button class="button button-primary login-submit" type="submit">Join workspace ${icon('arrow', 15)}</button></form>
+        <div class="login-disclaimer">${icon('lock', 13)}<span>Your account is a normal-user account. Anyone with this one-time link can accept it, so share it only with the intended person.</span></div>
+      </section></div>`;
+  }
+
+  function renderInvitationUnavailable() {
+    return `<div class="login-visual"><div class="login-brand"><span class="brand-mark">${icon('users', 18)}</span><span class="login-brand-copy"><strong>ActionTracker</strong><small>SECURITY PROJECT OFFICE</small></span></div><div class="login-visual-copy"><span class="login-overline">Workspace invitation</span><h1>Invitation access is unavailable.</h1><p>The link may have expired, already been accepted, or been revoked by the inviter.</p></div><div class="login-footer"><span>ActionTracker workspace</span><span>Secure invitation</span></div></div><div class="login-panel"><section class="login-card"><p class="login-card-eyebrow">INVITATION NOT AVAILABLE</p><h2>Check with the person who invited you</h2><p class="muted">${escapeHTML(invitationError || 'Ask them to create a new link, or return to sign in if you already accepted this invite.')}</p><button class="button button-primary login-submit" type="button" data-action="cancel-invite">Return to sign in ${icon('arrow', 15)}</button></section></div>`;
   }
 
   function renderStatusAlerts() {
@@ -881,6 +1084,22 @@
     return `<div class="page-heading"><div class="page-heading-copy"><p class="eyebrow">ADMINISTRATION</p><h1>User access</h1><p>Provision accounts and assign normal-user or administrator roles.</p></div><div class="heading-actions"><button class="button button-primary" data-action="add-user">${icon('plus')} Create account</button></div></div>
       <div class="report-note" style="margin-bottom:14px">${icon('lock', 14)} Accounts are server-managed. New users receive a temporary password and must replace it at first sign-in. Share temporary credentials through an approved secure channel, not in project notes.</div>
       <section class="card inventory-table-wrap"><table class="inventory-table"><thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Sign-in requirement</th><th>Created</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6"><div class="empty-state"><div><span class="empty-state-icon">${icon('users')}</span><h3>${adminUsersLoading ? 'Loading accounts…' : 'No accounts found'}</h3><p>Bootstrap the first administrator through the deployment environment, then provision normal users here.</p></div></div></td></tr>`}</tbody></table></section>`;
+  }
+
+  function renderInvitations() {
+    const rows = invitations.map(invitation => {
+      const expired = Date.parse(invitation.expiresAt) <= Date.now();
+      const state = invitation.acceptedAt ? 'Accepted' : (invitation.revokedAt ? 'Revoked' : (expired ? 'Expired' : 'Pending'));
+      const status = { Accepted: 'complete', Revoked: 'on-hold', Expired: 'blocked', Pending: 'active' }[state];
+      const canRevoke = state === 'Pending' && (isAdmin() || invitation.createdBy === currentUser.id);
+      return `<tr><td><strong>${escapeHTML(invitation.email)}</strong><small class="invite-created-by">${escapeHTML(invitation.createdByName || 'Workspace user')}</small></td><td><span class="pill pill-${status}"><span class="pill-dot"></span>${state}</span></td><td>${escapeHTML(formatDate(String(invitation.createdAt).slice(0, 10)))}</td><td>${escapeHTML(formatDate(String(invitation.expiresAt).slice(0, 10)))}</td><td>${canRevoke ? `<button class="button button-secondary button-small" data-action="revoke-invitation" data-id="${escapeHTML(invitation.id)}">Revoke</button>` : '<span class="muted">—</span>'}</td></tr>`;
+    }).join('');
+    const linkPanel = createdInvitationLink ? `<section class="card invite-link-card"><div class="invite-link-copy"><span class="eyebrow">ONE-TIME INVITATION LINK</span><strong>${escapeHTML(createdInvitationLink.email)}</strong><p>Copy and send this link directly to the intended person using an approved secure channel. The link is shown only once and expires in seven days.</p></div><div class="invite-link-control"><input id="created-invite-link" type="text" readonly value="${escapeHTML(createdInvitationLink.url)}" aria-label="One-time invitation link"><button class="button button-primary button-small" data-action="copy-invite-link">${icon('copy', 13)} Copy link</button></div></section>` : '';
+    return `<div class="page-heading"><div class="page-heading-copy"><p class="eyebrow">COLLABORATION</p><h1>Invite people</h1><p>Share the workspace with another person using a single-use account invitation.</p></div></div>
+      <section class="card invite-intro"><span class="invite-intro-icon">${icon('users', 18)}</span><div><strong>Invites grant normal-user access to the shared workspace</strong><p>Recipients can see all projects, schedules, checklists, activity, inventory, and reports. They can update checklist work and their own activity, but cannot manage accounts or administrator settings. Project-by-project sharing is not enabled.</p></div></section>
+      <section class="card invite-create-card"><div class="invite-create-copy"><h2>Invite a collaborator</h2><p>The recipient chooses their own password. Links can be accepted once and expire after seven days.</p></div><form id="invite-form" class="invite-create-form"><div class="form-field"><label for="invite-email">Work email</label><input id="invite-email" name="email" type="email" maxlength="254" autocomplete="email" required placeholder="colleague@company.com"></div><button class="button button-primary" type="submit">${icon('plus')} Create invite link</button><div class="form-error" id="invite-error" role="alert" aria-live="polite"></div></form></section>
+      ${linkPanel}
+      <section class="card inventory-table-wrap invite-table-wrap"><div class="invite-table-heading"><div><h2>Invitations</h2><p>${isAdmin() ? 'Administrator view · all invitations' : 'Your invitations'}</p></div>${invitationsLoading ? '<span class="muted">Refreshing…</span>' : ''}</div><table class="inventory-table"><thead><tr><th>Invited account</th><th>Status</th><th>Created</th><th>Expires</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="5"><div class="empty-state"><div><span class="empty-state-icon">${icon('users')}</span><h3>${invitationsLoading ? 'Loading invitations…' : 'No invitations yet'}</h3><p>Create a one-time link to invite a normal user to the shared workspace.</p></div></div></td></tr>`}</tbody></table></section>`;
   }
 
   function buildReport(start, end, projectId = 'all') {
@@ -1349,13 +1568,14 @@
   }
 
   function navigate(page) {
-    if (!['dashboard', 'projects', 'timeline', 'checklist', 'inventory', 'reports', 'users'].includes(page)) return;
+    if (!['dashboard', 'projects', 'timeline', 'checklist', 'inventory', 'reports', 'invites', 'users'].includes(page)) return;
     if (page === 'users' && !isAdmin()) return toast('Administrator permission is required to manage accounts.', 'error');
     currentPage = page;
     closeSidebar();
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (page === 'users' && !adminUsersLoaded) loadAdminUsers();
+    if (page === 'invites' && !invitationsLoaded) loadInvitations();
   }
 
   document.addEventListener('click', event => {
@@ -1378,6 +1598,9 @@
     }
     if (action === 'add-user') { openUserModal(); return; }
     if (action === 'toggle-user') { toggleUser(id, actionElement.dataset.active === 'true'); return; }
+    if (action === 'revoke-invitation') { revokeInvitation(id); return; }
+    if (action === 'copy-invite-link') { copyInvitationLink(); return; }
+    if (action === 'cancel-invite') { cancelInvitation(); return; }
     if (action === 'open-project') {
       projectStatusFilter = 'all';
       projectView = 'board';
@@ -1448,6 +1671,12 @@
     } else if (form.id === 'user-form') {
       event.preventDefault();
       submitUser(form);
+    } else if (form.id === 'invite-form') {
+      event.preventDefault();
+      submitInvitation(form);
+    } else if (form.id === 'invite-accept-form') {
+      event.preventDefault();
+      submitInvitationAccept(form);
     } else if (form.id === 'task-form') {
       event.preventDefault();
       handleTaskSubmit(form);

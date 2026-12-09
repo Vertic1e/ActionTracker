@@ -149,6 +149,71 @@ test('browser authentication flow and admin/user feature access', async t => {
   document.querySelector('[data-page="users"]').click();
   assert.equal(document.querySelector('#breadcrumb-current').textContent, 'Inventory', 'client-side admin navigation is rejected for a normal user');
 
+  document.querySelector('[data-page="invites"]').click();
+  await waitFor(() => document.querySelector('#invite-form'), 'invitation management page');
+  document.querySelector('#invite-email').value = 'invitee-ui@example.test';
+  document.querySelector('#invite-form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => document.querySelector('#created-invite-link'), 'copyable one-time invitation link');
+  const invitationLink = new URL(document.querySelector('#created-invite-link').value);
+  assert.ok(invitationLink.hash.startsWith('#invite='), 'invitation secret is carried in the URL fragment');
+  assert.match(document.querySelector('#page-content').textContent, /expires in seven days/i);
+
+  let inviteeCookie = '';
+  const inviteDom = new JSDOM(html, {
+    url: invitationLink.href,
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(window) {
+      window.scrollTo = () => {};
+      window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {};
+      window.fetch = async (url, options = {}) => {
+        const target = new URL(url, window.location.href);
+        const headers = { host: target.host, origin: window.location.origin };
+        for (const [key, value] of Object.entries(options.headers || {})) headers[key.toLowerCase()] = value;
+        if (inviteeCookie) headers.cookie = inviteeCookie;
+        const req = {
+          url: target.pathname,
+          method: options.method || 'GET',
+          headers,
+          body: options.body ? JSON.parse(options.body) : undefined,
+          socket: { remoteAddress: '127.0.0.1', encrypted: false }
+        };
+        const res = {
+          statusCode: 200,
+          headers: {},
+          body: '',
+          setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
+          end(value) { this.body = String(value || ''); }
+        };
+        await apiHandler(req, res);
+        const cookies = res.headers['set-cookie'];
+        if (cookies) {
+          for (const cookie of Array.isArray(cookies) ? cookies : [cookies]) {
+            inviteeCookie = /Max-Age=0/i.test(cookie) ? '' : cookie.split(';')[0];
+          }
+        }
+        return {
+          ok: res.statusCode >= 200 && res.statusCode < 300,
+          status: res.statusCode,
+          json: async () => JSON.parse(res.body || '{}')
+        };
+      };
+    }
+  });
+  t.after(() => inviteDom.window.close());
+  inviteDom.window.eval(appScript);
+  const inviteeDocument = inviteDom.window.document;
+  await waitFor(() => inviteeDocument.querySelector('#invite-accept-form'), 'public invitation acceptance page');
+  assert.equal(inviteeDocument.querySelector('#invite-accept-form').textContent.includes('Join workspace'), true);
+  inviteeDocument.querySelector('#invite-name').value = 'Invited UI Collaborator';
+  inviteeDocument.querySelector('#invite-password').value = 'Invite-UI-Password-493!';
+  inviteeDocument.querySelector('#invite-password-confirm').value = 'Invite-UI-Password-493!';
+  inviteeDocument.querySelector('#invite-accept-form').dispatchEvent(new inviteDom.window.Event('submit', { bubbles: true, cancelable: true }));
+  await waitFor(() => !inviteeDocument.querySelector('#app-shell').classList.contains('is-hidden'), 'invited user authenticated workspace');
+  assert.equal(inviteeDocument.querySelector('#topbar-role').textContent, 'USER', 'invitation accepts only a normal-user role');
+  inviteeDocument.querySelector('[data-page="projects"]').click();
+  assert.equal(inviteeDocument.querySelector('.project-card h2')?.textContent, 'Browser-authenticated project', 'invited collaborator joins the existing shared workspace');
+
   const saved = await (await dom.window.fetch('/api/workspace')).json();
   assert.equal(saved.workspace.projects[0].name, 'Browser-authenticated project', 'browser changes persist through the authenticated API');
 });

@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { newDb } = require('pg-mem');
 const { setPoolForTests, resetPoolForTests } = require('../lib/database');
+const { sha256 } = require('../lib/security');
 const handler = require('../api/[...path].js');
 
 const ADMIN_EMAIL = 'admin@example.test';
@@ -12,6 +13,7 @@ const USER_EMAIL = 'analyst@example.test';
 const USER_PASSWORD = 'Temporary-User-Password-837!';
 const NEW_ADMIN_PASSWORD = 'Replaced-Admin-Password-837!';
 const NEW_USER_PASSWORD = 'Replaced-User-Password-837!';
+const INVITEE_PASSWORD = 'Invitee-Password-837!Change';
 const today = new Date().toISOString().slice(0, 10);
 
 function responseObject() {
@@ -144,6 +146,88 @@ test('server-side authentication, role checks, password rotation, and workspace 
   });
   assert.equal(userAdminMutation.res.statusCode, 403, 'normal users cannot create accounts through the API');
 
+  const anonymousInvitations = await call('GET', '/api/invitations');
+  assert.equal(anonymousInvitations.res.statusCode, 401, 'invitation management requires a signed-in account');
+  const adminInvitation = await call('POST', '/api/invitations', {
+    cookie: adminCookie,
+    body: { email: 'invitee@example.test', role: 'admin' }
+  });
+  assert.equal(adminInvitation.res.statusCode, 201);
+  assert.equal(adminInvitation.data.invitation.email, 'invitee@example.test');
+  assert.equal(adminInvitation.data.invitation.token, undefined, 'the raw token is returned separately, never stored in the invitation record');
+  assert.equal(adminInvitation.data.token.length, 43);
+  const storedToken = await pool.query('SELECT token_hash FROM app_invitations WHERE id = $1', [adminInvitation.data.invitation.id]);
+  assert.equal(storedToken.rows[0].token_hash, sha256(adminInvitation.data.token), 'the invitation token is stored only as a hash');
+
+  const invitationLookup = await call('POST', '/api/invitations/lookup', { body: { token: adminInvitation.data.token } });
+  assert.equal(invitationLookup.res.statusCode, 200);
+  assert.equal(invitationLookup.data.invitation.email, 'invitee@example.test');
+  const invitedAccount = await call('POST', '/api/invitations/accept', {
+    body: { token: adminInvitation.data.token, name: 'Invited Analyst', password: INVITEE_PASSWORD, role: 'admin' }
+  });
+  assert.equal(invitedAccount.res.statusCode, 201);
+  assert.equal(invitedAccount.data.user.role, 'user', 'invitation acceptance can only create normal-user accounts');
+  assert.equal(invitedAccount.data.user.mustChangePassword, false, 'invitees choose their own password');
+  const invitedUserCookie = cookieFrom(invitedAccount);
+  const invitedUserAdminApi = await call('GET', '/api/admin/users', { cookie: invitedUserCookie });
+  assert.equal(invitedUserAdminApi.res.statusCode, 403);
+  const reusedInvite = await call('POST', '/api/invitations/accept', {
+    body: { token: adminInvitation.data.token, name: 'Replay Attempt', password: INVITEE_PASSWORD }
+  });
+  assert.equal(reusedInvite.res.statusCode, 410, 'invitation tokens are single-use');
+  const reusedLookup = await call('POST', '/api/invitations/lookup', { body: { token: adminInvitation.data.token } });
+  assert.equal(reusedLookup.res.statusCode, 410, 'accepted invitation links can no longer be looked up');
+
+  const revocableInvitation = await call('POST', '/api/invitations', {
+    cookie: adminCookie,
+    body: { email: 'revoke@example.test' }
+  });
+  assert.equal(revocableInvitation.res.statusCode, 201);
+  const normalCannotRevokeOtherInvite = await call('DELETE', `/api/invitations/${revocableInvitation.data.invitation.id}`, {
+    cookie: userCookie,
+    body: {}
+  });
+  assert.equal(normalCannotRevokeOtherInvite.res.statusCode, 404, 'normal users cannot revoke another account\'s invitation');
+  const revokedInvitation = await call('DELETE', `/api/invitations/${revocableInvitation.data.invitation.id}`, {
+    cookie: adminCookie,
+    body: {}
+  });
+  assert.equal(revokedInvitation.res.statusCode, 200);
+  const revokedLookup = await call('POST', '/api/invitations/lookup', { body: { token: revocableInvitation.data.token } });
+  assert.equal(revokedLookup.res.statusCode, 410, 'revoked invitation links cannot be accepted');
+
+  const normalInvitation = await call('POST', '/api/invitations', {
+    cookie: userCookie,
+    body: { email: 'shared-analyst@example.test' }
+  });
+  assert.equal(normalInvitation.res.statusCode, 201, 'normal users can invite collaborators');
+  const userInvitationList = await call('GET', '/api/invitations', { cookie: userCookie });
+  assert.equal(userInvitationList.res.statusCode, 200);
+  assert.deepEqual(userInvitationList.data.invitations.map(invitation => invitation.email), ['shared-analyst@example.test'], 'normal users can see only invitations they created');
+  const duplicateInvitation = await call('POST', '/api/invitations', {
+    cookie: adminCookie,
+    body: { email: 'shared-analyst@example.test' }
+  });
+  assert.equal(duplicateInvitation.res.statusCode, 409, 'an email cannot have multiple active invitation links');
+  await pool.query('UPDATE app_invitations SET expires_at = $1 WHERE id = $2', [new Date(Date.now() - 1000), normalInvitation.data.invitation.id]);
+  const reissuedExpiredInvitation = await call('POST', '/api/invitations', {
+    cookie: adminCookie,
+    body: { email: 'shared-analyst@example.test' }
+  });
+  assert.equal(reissuedExpiredInvitation.res.statusCode, 201, 'expired invitations can be replaced');
+  const expiredInviteLookup = await call('POST', '/api/invitations/lookup', { body: { token: normalInvitation.data.token } });
+  assert.equal(expiredInviteLookup.res.statusCode, 410, 'expired invitation links are invalid');
+  const existingAccountInvitation = await call('POST', '/api/invitations', {
+    cookie: adminCookie,
+    body: { email: ADMIN_EMAIL }
+  });
+  assert.equal(existingAccountInvitation.res.statusCode, 409, 'existing accounts cannot be invited a second time');
+  const pendingInviterInvitation = await call('POST', '/api/invitations', {
+    cookie: userCookie,
+    body: { email: 'pending-after-disable@example.test' }
+  });
+  assert.equal(pendingInviterInvitation.res.statusCode, 201);
+
   const project = {
     id: 'project-test', name: 'Authorized assessment', client: 'Internal', kind: 'Vulnerability assessment',
     status: 'active', color: 'teal', startDate: today, dueDate: '', statusSince: today, description: ''
@@ -163,6 +247,9 @@ test('server-side authentication, role checks, password rotation, and workspace 
   assert.equal(adminSave.res.statusCode, 200);
   revision = adminSave.data.revision;
   assert.equal(adminSave.data.workspace.projects.length, 1);
+  const invitedUserWorkspace = await call('GET', '/api/workspace', { cookie: invitedUserCookie });
+  assert.equal(invitedUserWorkspace.res.statusCode, 200);
+  assert.equal(invitedUserWorkspace.data.workspace.projects[0].id, project.id, 'an invited normal user can access the shared workspace');
 
   const userRead = await call('GET', '/api/workspace', { cookie: userCookie });
   assert.equal(userRead.res.statusCode, 200);
@@ -217,6 +304,8 @@ test('server-side authentication, role checks, password rotation, and workspace 
   assert.equal(disabledUser.data.user.active, false);
   const revokedSession = await call('GET', '/api/workspace', { cookie: userCookie });
   assert.equal(revokedSession.res.statusCode, 401, 'disabling an account revokes its active sessions');
+  const inviterDisabledLookup = await call('POST', '/api/invitations/lookup', { body: { token: pendingInviterInvitation.data.token } });
+  assert.equal(inviterDisabledLookup.res.statusCode, 410, 'disabling an inviter revokes their pending invitations');
 
   const logout = await call('POST', '/api/auth/logout', { cookie: userCookie, body: {} });
   assert.equal(logout.res.statusCode, 200);
